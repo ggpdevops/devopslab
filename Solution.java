@@ -11,148 +11,204 @@ public class Solution {
             out[i] = Arrays.copyOf(grid[i], w);
         }
         
-        // Find the order sequence from the bottom rows
-        List<Integer> visitOrder = findVisitOrder(grid);
+        // Find the visit sequence from bottom row
+        List<Integer> visitSequence = new ArrayList<>();
+        for (int i = h - 3; i < h; i++) {
+            for (int j = 0; j < w; j++) {
+                if (grid[i][j] > 1) {
+                    visitSequence.add(grid[i][j]);
+                }
+            }
+            if (!visitSequence.isEmpty()) break;
+        }
         
-        // Find building positions
-        Map<Integer, List<int[]>> buildingPositions = findBuildingPositions(grid);
+        // Find all building blocks (exclude bottom row markers)
+        Map<Integer, List<int[]>> buildingBlocks = findBuildingBlocks(grid, h, w);
         
-        // Create paths following the visit order
-        createPaths(out, grid, visitOrder, buildingPositions, h, w);
+        // Create paths based on visit sequence
+        createPaths(out, grid, visitSequence, buildingBlocks, h, w);
         
         return out;
     }
     
-    private static List<Integer> findVisitOrder(int[][] grid) {
-        List<Integer> order = new ArrayList<>();
-        int h = grid.length, w = grid[0].length;
+    private static Map<Integer, List<int[]>> findBuildingBlocks(int[][] grid, int h, int w) {
+        Map<Integer, List<int[]>> blocks = new HashMap<>();
+        Set<String> processed = new HashSet<>();
         
-        // Look at bottom rows to find the order sequence
-        for (int i = h - 3; i < h; i++) { // Check last 3 rows
+        for (int i = 0; i < h - 2; i++) { // Exclude bottom 2 rows
             for (int j = 0; j < w; j++) {
-                if (grid[i][j] > 1) {
-                    order.add(grid[i][j]);
+                if (grid[i][j] > 1 && !processed.contains(i + "," + j)) {
+                    int buildingType = grid[i][j];
+                    
+                    // Find the bounding box of this building block
+                    int minR = i, maxR = i, minC = j, maxC = j;
+                    
+                    // Find all connected cells of the same building type
+                    Queue<int[]> queue = new LinkedList<>();
+                    Set<String> visited = new HashSet<>();
+                    queue.add(new int[]{i, j});
+                    visited.add(i + "," + j);
+                    
+                    while (!queue.isEmpty()) {
+                        int[] curr = queue.poll();
+                        int r = curr[0], c = curr[1];
+                        
+                        minR = Math.min(minR, r);
+                        maxR = Math.max(maxR, r);
+                        minC = Math.min(minC, c);
+                        maxC = Math.max(maxC, c);
+                        
+                        // Check 4 directions
+                        int[][] dirs = {{-1,0}, {1,0}, {0,-1}, {0,1}};
+                        for (int[] dir : dirs) {
+                            int nr = r + dir[0], nc = c + dir[1];
+                            String key = nr + "," + nc;
+                            
+                            if (nr >= 0 && nr < h - 2 && nc >= 0 && nc < w && 
+                                !visited.contains(key) && grid[nr][nc] == buildingType) {
+                                queue.add(new int[]{nr, nc});
+                                visited.add(key);
+                            }
+                        }
+                    }
+                    
+                    // Mark all cells in this block as processed
+                    for (String key : visited) {
+                        processed.add(key);
+                    }
+                    
+                    // Store the bounding box
+                    if (!blocks.containsKey(buildingType)) {
+                        blocks.put(buildingType, new ArrayList<>());
+                    }
+                    blocks.get(buildingType).add(new int[]{minR, minC, maxR, maxC});
                 }
-            }
-            if (!order.isEmpty()) break; // Found the order row
-        }
-        
-        return order;
-    }
-    
-    private static Map<Integer, List<int[]>> findBuildingPositions(int[][] grid) {
-        Map<Integer, List<int[]>> buildings = new HashMap<>();
-        int h = grid.length, w = grid[0].length;
-        
-        for (int i = 0; i < h; i++) {
-            for (int j = 0; j < w; j++) {
-                if (grid[i][j] > 1) {
-                    buildings.computeIfAbsent(grid[i][j], k -> new ArrayList<>()).add(new int[]{i, j});
-                }
-            }
-        }
-        
-        return buildings;
-    }
-    
-    private static void createPaths(int[][] out, int[][] grid, List<Integer> visitOrder, 
-                                  Map<Integer, List<int[]>> buildingPositions, int h, int w) {
-        
-        // For each consecutive pair in visit order, create connections
-        for (int i = 0; i < visitOrder.size() - 1; i++) {
-            int currentBuilding = visitOrder.get(i);
-            int nextBuilding = visitOrder.get(i + 1);
-            
-            connectBuildings(out, grid, currentBuilding, nextBuilding, buildingPositions, h, w);
-        }
-        
-        // Create vertical connections from buildings to bottom
-        for (int buildingType : buildingPositions.keySet()) {
-            createVerticalConnections(out, grid, buildingType, buildingPositions, h, w);
-        }
-    }
-    
-    private static void connectBuildings(int[][] out, int[][] grid, int building1, int building2,
-                                       Map<Integer, List<int[]>> buildingPositions, int h, int w) {
-        
-        // Find the main blocks (not the single positions in bottom row)
-        List<int[]> pos1 = getBuildingBlocks(buildingPositions.get(building1));
-        List<int[]> pos2 = getBuildingBlocks(buildingPositions.get(building2));
-        
-        if (pos1.isEmpty() || pos2.isEmpty()) return;
-        
-        // Get bounding boxes
-        int[] bbox1 = getBoundingBox(pos1);
-        int[] bbox2 = getBoundingBox(pos2);
-        
-        // Connect horizontally if they're on the same row level
-        if (Math.abs(bbox1[0] - bbox2[0]) <= 2) { // Similar row levels
-            int row = (bbox1[0] + bbox1[2]) / 2; // Middle row of first building
-            int startCol = Math.min(bbox1[3], bbox2[1]);
-            int endCol = Math.max(bbox1[1], bbox2[3]);
-            
-            // Fill horizontal connection
-            for (int j = startCol; j <= endCol; j++) {
-                if (grid[row][j] == 0) { // Only fill empty spaces
-                    out[row][j] = building1; // Use the first building's number
-                }
-            }
-        }
-    }
-    
-    private static void createVerticalConnections(int[][] out, int[][] grid, int buildingType,
-                                                Map<Integer, List<int[]>> buildingPositions, int h, int w) {
-        
-        List<int[]> positions = getBuildingBlocks(buildingPositions.get(buildingType));
-        if (positions.isEmpty()) return;
-        
-        int[] bbox = getBoundingBox(positions);
-        int centerCol = (bbox[1] + bbox[3]) / 2;
-        
-        // Connect downward from building
-        for (int i = bbox[2] + 1; i < h - 1; i++) { // Stop before bottom row
-            if (grid[i][centerCol] == 0) {
-                out[i][centerCol] = buildingType;
-            } else if (grid[i][centerCol] == 1) {
-                break; // Hit a structure, stop
-            }
-        }
-    }
-    
-    private static List<int[]> getBuildingBlocks(List<int[]> allPositions) {
-        // Filter out single positions in bottom rows (those are order indicators)
-        List<int[]> blocks = new ArrayList<>();
-        
-        for (int[] pos : allPositions) {
-            // Check if this position is part of a larger block
-            boolean isPartOfBlock = false;
-            for (int[] other : allPositions) {
-                if (other != pos && Math.abs(other[0] - pos[0]) <= 1 && Math.abs(other[1] - pos[1]) <= 1) {
-                    isPartOfBlock = true;
-                    break;
-                }
-            }
-            if (isPartOfBlock) {
-                blocks.add(pos);
             }
         }
         
         return blocks;
     }
     
-    private static int[] getBoundingBox(List<int[]> positions) {
-        if (positions.isEmpty()) return new int[]{0, 0, 0, 0};
+    private static void createPaths(int[][] out, int[][] grid, List<Integer> visitSequence,
+                                   Map<Integer, List<int[]>> buildingBlocks, int h, int w) {
         
-        int minR = positions.get(0)[0], maxR = positions.get(0)[0];
-        int minC = positions.get(0)[1], maxC = positions.get(0)[1];
+        // Create connections based on visit sequence
+        for (int i = 0; i < visitSequence.size(); i++) {
+            int currentBuilding = visitSequence.get(i);
+            
+            if (!buildingBlocks.containsKey(currentBuilding)) continue;
+            
+            // Find the next different building in sequence
+            Integer nextBuilding = null;
+            for (int j = i + 1; j < visitSequence.size(); j++) {
+                if (!visitSequence.get(j).equals(currentBuilding) && buildingBlocks.containsKey(visitSequence.get(j))) {
+                    nextBuilding = visitSequence.get(j);
+                    break;
+                }
+            }
+            
+            // For each block of current building
+            for (int[] currentBlock : buildingBlocks.get(currentBuilding)) {
+                // Create horizontal connection to next building
+                if (nextBuilding != null) {
+                    createHorizontalConnection(out, grid, currentBuilding, nextBuilding, currentBlock, buildingBlocks, h, w);
+                }
+                
+                // Create vertical connections based on building location and patterns
+                createVerticalConnections(out, grid, currentBuilding, currentBlock, h, w);
+            }
+        }
+    }
+    
+    private static void createHorizontalConnection(int[][] out, int[][] grid, int building1, int building2,
+                                                 int[] block1, Map<Integer, List<int[]>> buildingBlocks, int h, int w) {
         
-        for (int[] pos : positions) {
-            minR = Math.min(minR, pos[0]);
-            maxR = Math.max(maxR, pos[0]);
-            minC = Math.min(minC, pos[1]);
-            maxC = Math.max(maxC, pos[1]);
+        // Find the closest block of building2
+        int[] closestBlock2 = null;
+        int minDistance = Integer.MAX_VALUE;
+        
+        for (int[] block2 : buildingBlocks.get(building2)) {
+            int distance = Math.abs((block1[0] + block1[2])/2 - (block2[0] + block2[2])/2);
+            if (distance < minDistance) {
+                minDistance = distance;
+                closestBlock2 = block2;
+            }
         }
         
-        return new int[]{minR, minC, maxR, maxC}; // minRow, minCol, maxRow, maxCol
+        if (closestBlock2 == null) return;
+        
+        // Check if they are on similar row levels
+        int centerRow1 = (block1[0] + block1[2]) / 2;
+        int centerRow2 = (closestBlock2[0] + closestBlock2[2]) / 2;
+        
+        if (Math.abs(centerRow1 - centerRow2) <= 3) {
+            int row = centerRow1;
+            
+            // Determine direction and range
+            int startCol, endCol;
+            if (block1[3] < closestBlock2[1]) {
+                // Building1 is to the left, extend right
+                startCol = block1[3] + 1;
+                endCol = closestBlock2[1] - 1;
+            } else {
+                // Building1 is to the right, extend left
+                startCol = closestBlock2[3] + 1;
+                endCol = block1[1] - 1;
+            }
+            
+            // Fill the gap
+            for (int c = startCol; c <= endCol; c++) {
+                if (c >= 0 && c < w && grid[row][c] == 0) {
+                    out[row][c] = building1;
+                    if (row + 1 <= block1[2] && grid[row + 1][c] == 0) {
+                        out[row + 1][c] = building1;
+                    }
+                }
+            }
+        }
+    }
+    
+    private static void createVerticalConnections(int[][] out, int[][] grid, int buildingType,
+                                                int[] block, int h, int w) {
+        
+        // Create vertical connections for buildings that extend downward to fill gaps
+        int leftCol = block[1];
+        int rightCol = block[3];
+        int blockEndRow = block[2];
+        
+        // Look for gaps between this building and the next structure level
+        for (int r = blockEndRow + 1; r < h - 1; r++) {
+            // Check if this is an empty row (no structures)
+            boolean isEmpty = true;
+            for (int c = 0; c < w; c++) {
+                if (grid[r][c] == 1) {
+                    isEmpty = false;
+                    break;
+                }
+            }
+            
+            if (isEmpty) {
+                // Check if there's a structure level below this empty row
+                boolean hasStructureBelow = false;
+                for (int r2 = r + 1; r2 < h - 1; r2++) {
+                    for (int c = 0; c < w; c++) {
+                        if (grid[r2][c] == 1) {
+                            hasStructureBelow = true;
+                            break;
+                        }
+                    }
+                    if (hasStructureBelow) break;
+                }
+                
+                // Fill building's columns if there's structure below
+                if (hasStructureBelow) {
+                    for (int c = leftCol; c <= rightCol; c++) {
+                        if (grid[r][c] == 0) {
+                            out[r][c] = buildingType;
+                        }
+                    }
+                }
+            }
+        }
     }
 }
